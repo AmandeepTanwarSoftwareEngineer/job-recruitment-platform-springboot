@@ -1,26 +1,29 @@
 import { useState } from "react";
 import { clearSession, loadSession, saveSession } from "./api";
 import Home from "./components/Home";
+import Landing from "./components/Landing";
 import LoginForm from "./components/LoginForm";
+import Navbar from "./components/Navbar";
 import RegisterForm from "./components/RegisterForm";
 
 export default function App() {
   // { token, user } of the signed-in user, or null. Read from localStorage once, when the page loads.
   const [session, setSession] = useState(() => loadSession());
-  const [tab, setTab] = useState("login");
+  // Which public page is showing when signed out: "landing", "login" or "register".
+  const [view, setView] = useState("landing");
   // Email of the account just created; the sign-in form shows a success note and fills it in.
   const [registeredEmail, setRegisteredEmail] = useState("");
   // True when the backend rejected the token (it lasts 1 hour), so we explain why they were signed out.
   const [sessionExpired, setSessionExpired] = useState(false);
 
-  function showTab(name) {
-    setTab(name);
+  function navigate(name) {
+    setView(name);
     setRegisteredEmail("");
     setSessionExpired(false);
   }
 
   function handleRegistered(email) {
-    setTab("login");
+    setView("login");
     setRegisteredEmail(email);
   }
 
@@ -34,55 +37,48 @@ export default function App() {
   function handleLogout() {
     clearSession();
     setSession(null);
-    showTab("login");
+    navigate("landing");
   }
 
   function handleSessionExpired() {
     handleLogout();
     setSessionExpired(true);
+    setView("login");
   }
 
   return (
-    <main className="card">
-      <h1 className="brand">Job Portal</h1>
+    <>
+      <Navbar view={view} signedIn={!!session} onNavigate={navigate} onLogout={handleLogout} />
 
       {session ? (
-        <Home
-          user={session.user}
-          token={session.token}
-          onLogout={handleLogout}
-          onSessionExpired={handleSessionExpired}
-        />
-      ) : (
-        <>
-          {sessionExpired && (
-            <p className="message error notice">Your session expired. Please sign in again.</p>
-          )}
-
-          <div className="tabs">
-            <button
-              type="button"
-              className={tab === "login" ? "tab active" : "tab"}
-              onClick={() => showTab("login")}
-            >
-              Sign in
-            </button>
-            <button
-              type="button"
-              className={tab === "register" ? "tab active" : "tab"}
-              onClick={() => showTab("register")}
-            >
-              Register
-            </button>
+        <main className="page">
+          <div className="card wide">
+            <Home
+              user={session.user}
+              token={session.token}
+              onSessionExpired={handleSessionExpired}
+            />
           </div>
-
-          {tab === "login" ? (
-            <LoginForm registeredEmail={registeredEmail} onLogin={handleLogin} />
-          ) : (
-            <RegisterForm onRegistered={handleRegistered} />
-          )}
-        </>
+        </main>
+      ) : view === "landing" ? (
+        <Landing onNavigate={navigate} />
+      ) : (
+        <main className="page">
+          <div className="card">
+            <h1 className="brand">{view === "login" ? "Login" : "Create your account"}</h1>
+            {sessionExpired && (
+              <p className="message error notice">Your session expired. Please sign in again.</p>
+            )}
+            {view === "login" ? (
+              <LoginForm registeredEmail={registeredEmail} onLogin={handleLogin} />
+            ) : (
+              <RegisterForm onRegistered={handleRegistered} />
+            )}
+          </div>
+        </main>
       )}
-    </main>
+
+      <footer className="footer">© Job Portal</footer>
+    </>
   );
 }

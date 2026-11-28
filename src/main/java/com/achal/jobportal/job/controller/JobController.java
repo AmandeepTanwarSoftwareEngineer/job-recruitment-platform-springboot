@@ -1,5 +1,6 @@
 package com.achal.jobportal.job.controller;
 
+import com.achal.jobportal.dto.PageResponse;
 import com.achal.jobportal.job.dto.JobRequest;
 import com.achal.jobportal.job.dto.JobResponse;
 import com.achal.jobportal.job.service.JobService;
@@ -11,9 +12,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/jobs")
@@ -34,16 +34,17 @@ public class JobController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    // Every job, newest first. Any signed-in user (job seekers browse this to apply).
+    // One page (5 jobs) of every job, newest first. ?page=0 is the first page.
+    // Any signed-in user (job seekers browse this to apply).
     @GetMapping
-    public List<JobResponse> allJobs() {
-        return jobService.getAllJobs();
+    public PageResponse<JobResponse> allJobs(@RequestParam(defaultValue = "0") int page) {
+        return jobService.getAllJobs(page);
     }
 
-    // Jobs posted by the logged-in recruiter's company, newest first.
+    // One page (5 jobs) of the logged-in recruiter's company jobs, newest first.
     @GetMapping("/mine")
     @PreAuthorize("hasRole('RECRUITER')")
-    public List<JobResponse> myJobs() {
-        return jobService.getMyJobs();
+    public PageResponse<JobResponse> myJobs(@RequestParam(defaultValue = "0") int page) {
+        return jobService.getMyJobs(page);
     }
 }

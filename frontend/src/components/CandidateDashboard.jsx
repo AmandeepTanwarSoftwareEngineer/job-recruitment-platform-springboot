@@ -1,32 +1,28 @@
 import { useEffect, useState } from "react";
 import { getJson } from "../api";
-import JobBoard from "./JobBoard";
+import CandidateJobs from "./CandidateJobs";
 import MyApplications from "./MyApplications";
 import ProfileForm from "./ProfileForm";
 
-// What a job seeker sees after signing in: their profile, every job (with Apply), and their applications.
-export default function CandidateDashboard({ token, onSessionExpired }) {
+// One section of the job seeker side panel at a time: profile, jobs (with Apply), or applications.
+export default function CandidateDashboard({ token, section, onSessionExpired }) {
   const [status, setStatus] = useState("loading"); // "loading" | "ready" | "error"
   const [error, setError] = useState("");
   const [profile, setProfile] = useState(null); // CandidateResponse, or null if not created yet
-  const [jobs, setJobs] = useState([]); // JobResponse list
   const [applications, setApplications] = useState([]); // ApplicationResponse list
   const [editingProfile, setEditingProfile] = useState(false);
-  // Bumped by the Refresh button to load everything again (e.g. after a recruiter posts a job or changes a status).
-  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let ignore = false; // drop the answer if the dashboard was closed before it arrived
 
     async function load() {
-      const [profileResult, jobsResult, applicationsResult] = await Promise.all([
+      const [profileResult, applicationsResult] = await Promise.all([
         getJson("/api/candidates/me", token),
-        getJson("/api/jobs", token),
         getJson("/api/applications/mine", token),
       ]);
       if (ignore) return;
 
-      const results = [profileResult, jobsResult, applicationsResult];
+      const results = [profileResult, applicationsResult];
       if (results.some((result) => result.status === 401)) {
         onSessionExpired();
         return;
@@ -40,7 +36,6 @@ export default function CandidateDashboard({ token, onSessionExpired }) {
       }
 
       setProfile(profileResult.ok ? profileResult.data : null);
-      setJobs(jobsResult.data);
       setApplications(applicationsResult.data);
       setStatus("ready");
     }
@@ -49,15 +44,11 @@ export default function CandidateDashboard({ token, onSessionExpired }) {
     return () => {
       ignore = true;
     };
-    // Only reload when the token changes or Refresh is pressed; onSessionExpired is a new function on every App render.
-  }, [token, reloadKey]);
+    // Only reload when the token changes; onSessionExpired is a new function on every App render.
+  }, [token]);
 
   if (status === "loading") {
-    return (
-      <div className="panel">
-        <p className="muted">Loading...</p>
-      </div>
-    );
+    return <p className="muted">Loading...</p>;
   }
 
   if (status === "error") {
@@ -71,76 +62,73 @@ export default function CandidateDashboard({ token, onSessionExpired }) {
 
   const statusByJobId = new Map(applications.map((application) => [application.jobId, application.status]));
 
+  if (section === "jobs") {
+    return (
+      <CandidateJobs
+        token={token}
+        statusByJobId={statusByJobId}
+        hasProfile={profile !== null}
+        onApplied={(application) => setApplications((current) => [application, ...current])}
+        onSessionExpired={onSessionExpired}
+      />
+    );
+  }
+
+  if (section === "applications") {
+    return (
+      <>
+        <h2 className="panel-title">My applications ({applications.length})</h2>
+        <MyApplications applications={applications} />
+      </>
+    );
+  }
+
   return (
     <>
-      <div className="panel">
-        <div className="panel-header">
-          <h2 className="panel-title">Your profile</h2>
-          {profile && !editingProfile && (
-            <button type="button" className="btn secondary small" onClick={() => setEditingProfile(true)}>
-              Edit
-            </button>
-          )}
-        </div>
-
-        {!profile ? (
-          <>
-            <p className="muted notice">Create your profile before applying. Recruiters see it with your application.</p>
-            <ProfileForm token={token} profile={null} onSaved={handleProfileSaved} onSessionExpired={onSessionExpired} />
-          </>
-        ) : editingProfile ? (
-          <ProfileForm
-            token={token}
-            profile={profile}
-            onSaved={handleProfileSaved}
-            onCancel={() => setEditingProfile(false)}
-            onSessionExpired={onSessionExpired}
-          />
-        ) : (
-          <dl className="details">
-            <dt>Skills</dt>
-            <dd>{profile.skills}</dd>
-            <dt>Experience</dt>
-            <dd>{profile.experienceYears != null ? `${profile.experienceYears} years` : "-"}</dd>
-            <dt>Phone</dt>
-            <dd>{profile.phone || "-"}</dd>
-            <dt>Location</dt>
-            <dd>{profile.currentLocation || "-"}</dd>
-            <dt>Resume</dt>
-            <dd>
-              {profile.resumeUrl ? (
-                <a href={profile.resumeUrl} target="_blank" rel="noreferrer">
-                  Open resume
-                </a>
-              ) : (
-                "-"
-              )}
-            </dd>
-          </dl>
+      <div className="panel-header">
+        <h2 className="panel-title">My profile</h2>
+        {profile && !editingProfile && (
+          <button type="button" className="btn secondary small" onClick={() => setEditingProfile(true)}>
+            Edit
+          </button>
         )}
       </div>
 
-      <div className="panel">
-        <div className="panel-header">
-          <h2 className="panel-title">Jobs ({jobs.length})</h2>
-          <button type="button" className="btn secondary small" onClick={() => setReloadKey((key) => key + 1)}>
-            Refresh
-          </button>
-        </div>
-        <JobBoard
+      {!profile ? (
+        <>
+          <p className="muted notice">Create your profile before applying. Recruiters see it with your application.</p>
+          <ProfileForm token={token} profile={null} onSaved={handleProfileSaved} onSessionExpired={onSessionExpired} />
+        </>
+      ) : editingProfile ? (
+        <ProfileForm
           token={token}
-          jobs={jobs}
-          statusByJobId={statusByJobId}
-          hasProfile={profile !== null}
-          onApplied={(application) => setApplications((current) => [application, ...current])}
+          profile={profile}
+          onSaved={handleProfileSaved}
+          onCancel={() => setEditingProfile(false)}
           onSessionExpired={onSessionExpired}
         />
-      </div>
-
-      <div className="panel">
-        <h2 className="panel-title">Your applications ({applications.length})</h2>
-        <MyApplications applications={applications} />
-      </div>
+      ) : (
+        <dl className="details">
+          <dt>Skills</dt>
+          <dd>{profile.skills}</dd>
+          <dt>Experience</dt>
+          <dd>{profile.experienceYears != null ? `${profile.experienceYears} years` : "-"}</dd>
+          <dt>Phone</dt>
+          <dd>{profile.phone || "-"}</dd>
+          <dt>Location</dt>
+          <dd>{profile.currentLocation || "-"}</dd>
+          <dt>Resume</dt>
+          <dd>
+            {profile.resumeUrl ? (
+              <a href={profile.resumeUrl} target="_blank" rel="noreferrer">
+                Open resume
+              </a>
+            ) : (
+              "-"
+            )}
+          </dd>
+        </dl>
+      )}
     </>
   );
 }

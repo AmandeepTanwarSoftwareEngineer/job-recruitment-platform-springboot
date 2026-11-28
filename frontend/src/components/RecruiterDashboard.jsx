@@ -1,44 +1,38 @@
 import { useEffect, useState } from "react";
 import { getJson } from "../api";
+import AllJobs from "./AllJobs";
 import CompanyForm from "./CompanyForm";
 import JobForm from "./JobForm";
-import JobList from "./JobList";
+import MyJobs from "./MyJobs";
 import ReceivedApplications from "./ReceivedApplications";
 
-// What a recruiter sees after signing in:
-// no company yet -> the create-company form;
-// has a company -> company details, post-a-job form, job list, applications received.
-export default function RecruiterDashboard({ token, onSessionExpired }) {
+// One section of the recruiter side panel at a time (company, post a job, my jobs, all jobs, applications).
+// Without a company, every section except "All jobs" shows the create-company form.
+export default function RecruiterDashboard({ token, section, onSessionExpired }) {
   const [status, setStatus] = useState("loading"); // "loading" | "ready" | "error"
   const [error, setError] = useState("");
   const [company, setCompany] = useState(null); // CompanyResponse, or null if not created yet
-  const [jobs, setJobs] = useState([]); // JobResponse list
 
-  // Load the company and its jobs once, when the dashboard opens.
+  // Load the company once, when the dashboard opens. Job lists load (paged) in their own sections.
   useEffect(() => {
     let ignore = false; // drop the answer if the dashboard was closed before it arrived
 
     async function load() {
-      const [companyResult, jobsResult] = await Promise.all([
-        getJson("/api/companies/me", token),
-        getJson("/api/jobs/mine", token),
-      ]);
+      const companyResult = await getJson("/api/companies/me", token);
       if (ignore) return;
 
-      if (companyResult.status === 401 || jobsResult.status === 401) {
+      if (companyResult.status === 401) {
         onSessionExpired();
         return;
       }
       // A 404 from /companies/me is not an error: it just means "no company yet".
-      const companyFailed = !companyResult.ok && companyResult.status !== 404;
-      if (companyFailed || !jobsResult.ok) {
-        setError((companyFailed ? companyResult : jobsResult).data.message);
+      if (!companyResult.ok && companyResult.status !== 404) {
+        setError(companyResult.data.message);
         setStatus("error");
         return;
       }
 
       setCompany(companyResult.ok ? companyResult.data : null);
-      setJobs(jobsResult.data);
       setStatus("ready");
     }
 
@@ -50,31 +44,32 @@ export default function RecruiterDashboard({ token, onSessionExpired }) {
   }, [token]);
 
   if (status === "loading") {
-    return (
-      <div className="panel">
-        <p className="muted">Loading...</p>
-      </div>
-    );
+    return <p className="muted">Loading...</p>;
   }
 
   if (status === "error") {
     return <p className="message error notice">{error}</p>;
   }
 
+  // All jobs does not need a company.
+  if (section === "alljobs") {
+    return <AllJobs token={token} onSessionExpired={onSessionExpired} />;
+  }
+
   if (!company) {
     return (
-      <div className="panel">
+      <>
         <h2 className="panel-title">Create your company</h2>
         <p className="muted notice">You need a company before you can post jobs.</p>
         <CompanyForm token={token} onCreated={setCompany} onSessionExpired={onSessionExpired} />
-      </div>
+      </>
     );
   }
 
-  return (
-    <>
-      <div className="panel">
-        <h2 className="panel-title">Your company</h2>
+  if (section === "company") {
+    return (
+      <>
+        <h2 className="panel-title">My company</h2>
         <dl className="details">
           <dt>Name</dt>
           <dd>{company.name}</dd>
@@ -83,25 +78,22 @@ export default function RecruiterDashboard({ token, onSessionExpired }) {
           <dt>About</dt>
           <dd>{company.description || "-"}</dd>
         </dl>
-      </div>
+      </>
+    );
+  }
 
-      <div className="panel">
+  if (section === "post") {
+    return (
+      <>
         <h2 className="panel-title">Post a job</h2>
-        <JobForm
-          token={token}
-          onCreated={(job) => setJobs((current) => [job, ...current])}
-          onSessionExpired={onSessionExpired}
-        />
-      </div>
+        <JobForm token={token} onCreated={() => {}} onSessionExpired={onSessionExpired} />
+      </>
+    );
+  }
 
-      <div className="panel">
-        <h2 className="panel-title">Your jobs ({jobs.length})</h2>
-        <JobList jobs={jobs} />
-      </div>
+  if (section === "myjobs") {
+    return <MyJobs token={token} onSessionExpired={onSessionExpired} />;
+  }
 
-      <div className="panel">
-        <ReceivedApplications token={token} onSessionExpired={onSessionExpired} />
-      </div>
-    </>
-  );
+  return <ReceivedApplications token={token} onSessionExpired={onSessionExpired} />;
 }

@@ -1,7 +1,7 @@
 import { jobTypeLabel } from "../jobTypes";
 
 // The recruiter's posted jobs (JobResponse list), newest first.
-export default function JobList({ jobs }) {
+export default function JobList({ jobs, showCompany = false }) {
   if (jobs.length === 0) {
     return <p className="muted">No jobs posted yet.</p>;
   }
@@ -12,7 +12,9 @@ export default function JobList({ jobs }) {
         <li key={job.id} className="job">
           <strong>{job.title}</strong>
           <span className="muted">
-            {[jobTypeLabel(job.jobType), job.location, job.salary].filter(Boolean).join(" · ")}
+            {[showCompany && job.companyName, jobTypeLabel(job.jobType), job.location, job.salary]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
         </li>
       ))}
