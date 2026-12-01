@@ -1,18 +1,266 @@
-# Job & Recruitment Platform
+<div align="center">
 
-A backend where Recruiters post jobs and Candidates discover and apply to them,
-with JWT authentication, role-based access and application tracking.
+# 💼 Job & Recruitment Platform
 
-## Tech Stack
-Java 21 · Spring Boot · Spring Data JPA · MySQL · Spring Security + JWT · Maven
+**A full-stack hiring platform where recruiters post jobs and job seekers apply and track their applications.**
 
-## Modules
-- Auth – register, login (JWT)
-- Company – recruiter company profile
-- Job – post, edit, delete, search jobs
-- Application – apply, track, update status
+![Java](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
+![Spring Security](https://img.shields.io/badge/Spring_Security-JWT-6DB33F?style=for-the-badge&logo=springsecurity&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
 
-## Run locally
-1. Start MySQL
-2. Set environment variables `DB_PASSWORD` and `JWT_SECRET` (any random string of at least 32 characters, used to sign login tokens)
-3. Run `JobportalApplication`
+[Features](#-features) •
+[Architecture](#-architecture) •
+[API](#-api-reference) •
+[Getting Started](#-getting-started) •
+[Roadmap](#-roadmap)
+
+</div>
+
+---
+
+## ✨ Features
+
+| 🧑‍💼 Recruiter | 👩‍💻 Job Seeker |
+|---|---|
+| Create a company profile | Create and update a candidate profile |
+| Post jobs (full-time, part-time, internship, contract) | Browse all jobs, newest first |
+| View own jobs and all jobs, with pagination | Apply with an optional cover letter |
+| See applications received for own jobs | Track the status of every application |
+| Update application status and add a private note | One application per job, duplicates are blocked |
+
+### Engineering highlights
+
+- 🔐 **Stateless JWT authentication** using Spring Security's OAuth2 Resource Server (HS256)
+- 🛡️ **Role-based access control** with `@PreAuthorize` for `RECRUITER` and `JOB_SEEKER`
+- 🏢 **Data ownership checks**: a recruiter can review only applications to their own company's jobs
+- 🔑 **BCrypt password hashing**, with the same login error for a wrong email or password
+- 📄 **Server-side pagination** with a fixed page size and a stable response shape
+- ⚡ **No N+1 queries** on job and application lists, using `@EntityGraph`
+- 🚫 **Duplicate protection** with a unique database constraint and a `409 Conflict` response
+- 🧯 **Global exception handling** with one consistent JSON error format
+- ✅ **Tests** with JUnit 5, Mockito and MockMvc
+
+---
+
+## 🏗 Architecture
+
+A layered Spring Boot application with a React single-page frontend.
+
+```mermaid
+flowchart LR
+    UI["⚛️ React + Vite<br/>:5173"] -->|"REST /api + Bearer token"| SEC["🔐 Spring Security<br/>JWT validation"]
+    subgraph API["☕ Spring Boot :8080"]
+        SEC --> C["Controllers"]
+        C --> S["Services"]
+        S --> R["Repositories<br/>Spring Data JPA"]
+    end
+    R --> DB[("🐬 MySQL")]
+```
+
+### Authentication flow
+
+```mermaid
+sequenceDiagram
+    participant U as React app
+    participant A as Spring Boot API
+    participant D as MySQL
+    U->>A: POST /api/auth/login
+    A->>D: Find user by email
+    A->>A: Verify BCrypt hash
+    A-->>U: JWT (valid for 1 hour)
+    U->>A: GET /api/jobs?page=0 (Bearer JWT)
+    A->>A: Verify signature and expiry
+    A->>D: Fetch one page of jobs
+    A-->>U: content, page, totalPages, totalElements
+```
+
+---
+
+## 🧰 Tech Stack
+
+| Layer | Technology |
+|---|---|
+| **Backend** | Java 21, Spring Boot, Spring MVC, Spring Data JPA, Hibernate, Bean Validation, Lombok |
+| **Security** | Spring Security, OAuth2 Resource Server, JWT, BCrypt |
+| **Database** | MySQL |
+| **Frontend** | React 19, Vite |
+| **Testing** | JUnit 5, Mockito, MockMvc |
+| **Build** | Maven, npm |
+
+---
+
+## 📡 API Reference
+
+All endpoints except register and login need the header `Authorization: Bearer <token>`.
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| `POST` | `/api/auth/register` | Public | Create an account |
+| `POST` | `/api/auth/login` | Public | Log in and receive a token |
+| `POST` | `/api/companies` | Recruiter | Create your company |
+| `GET` | `/api/companies/me` | Recruiter | View your company |
+| `POST` | `/api/jobs` | Recruiter | Post a job |
+| `GET` | `/api/jobs?page=0` | Signed in | All jobs, 5 per page |
+| `GET` | `/api/jobs/mine?page=0` | Recruiter | Your company's jobs |
+| `GET` | `/api/candidates/me` | Job Seeker | View your profile |
+| `PUT` | `/api/candidates/me` | Job Seeker | Create or update your profile |
+| `POST` | `/api/applications` | Job Seeker | Apply to a job |
+| `GET` | `/api/applications/mine` | Job Seeker | Your applications |
+| `GET` | `/api/applications/received` | Recruiter | Applications to your jobs |
+| `PATCH` | `/api/applications/{id}/status` | Recruiter | Update status and note |
+
+**Application statuses:** `APPLIED` · `REVIEWED` · `SHORTLISTED` · `REJECTED` · `HIRED`
+
+<details>
+<summary><b>📦 Example: paginated jobs response</b></summary>
+
+```json
+{
+  "content": [
+    {
+      "id": 18,
+      "title": "Java Backend Developer",
+      "description": "Build REST APIs with Spring Boot.",
+      "location": "Noida",
+      "salary": "6-8 LPA",
+      "jobType": "FULL_TIME",
+      "companyId": 3,
+      "companyName": "Example Tech",
+      "createdAt": "2026-11-16T10:20:30"
+    }
+  ],
+  "page": 0,
+  "totalPages": 4,
+  "totalElements": 18
+}
+```
+
+</details>
+
+<details>
+<summary><b>⚠️ Example: validation error response</b></summary>
+
+```json
+{
+  "timestamp": "2026-11-16T10:15:30",
+  "status": 400,
+  "error": "Bad Request",
+  "message": "Validation failed",
+  "path": "/api/auth/register",
+  "fieldErrors": {
+    "email": "Email must be valid"
+  }
+}
+```
+
+</details>
+
+---
+
+## 🚀 Getting Started
+
+### Prerequisites
+
+- Java 21
+- MySQL running on port `3307` (change `spring.datasource.url` if yours uses another port)
+- Node.js 18, 20 or 22+
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/AmandeepTanwarSoftwareEngineer/job-recruitment-platform-springboot.git
+cd job-recruitment-platform-springboot
+```
+
+### 2. Set environment variables
+
+| Variable | Description |
+|---|---|
+| `DB_PASSWORD` | Password of the MySQL `root` user |
+| `JWT_SECRET` | Random string of at least 32 characters, used to sign tokens |
+
+```bash
+# macOS / Linux
+export DB_PASSWORD="your-db-password"
+export JWT_SECRET="replace-with-a-random-string-of-32-plus-characters"
+```
+
+```powershell
+# Windows PowerShell
+$env:DB_PASSWORD="your-db-password"
+$env:JWT_SECRET="replace-with-a-random-string-of-32-plus-characters"
+```
+
+### 3. Start the backend
+
+```bash
+./mvnw spring-boot:run          # Windows: .\mvnw.cmd spring-boot:run
+```
+
+The API runs on `http://localhost:8080`. The database `job_portal` and its tables are created automatically.
+
+### 4. Start the frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open **http://localhost:5173**. Vite forwards `/api` requests to the backend.
+
+### Run tests
+
+```bash
+./mvnw test                     # Windows: .\mvnw.cmd test
+```
+
+MySQL must be running and the environment variables set.
+
+---
+
+## 📂 Project Structure
+
+```text
+├── src/main/java/com/achal/jobportal
+│   ├── auth/           # Register and login
+│   ├── company/        # Recruiter company profile
+│   ├── job/            # Job posting and listing
+│   ├── candidate/      # Job seeker profile
+│   ├── application/    # Apply, track and review applications
+│   ├── security/       # JWT and Spring Security configuration
+│   ├── exception/      # Global error handling
+│   └── ...             # Shared user entity and DTOs
+├── src/test/java       # Unit and web layer tests
+└── frontend/src        # React application
+```
+
+---
+
+## 🗺 Roadmap
+
+These are **planned** and not yet part of the code.
+
+- [ ] Edit, delete and search jobs
+- [ ] Database indexes tuned and verified with `EXPLAIN`
+- [ ] Redis caching for job listings (cache-aside with TTL)
+- [ ] Docker and Docker Compose setup
+- [ ] CI pipeline with GitHub Actions
+- [ ] Apache Kafka events for application status notifications
+- [ ] Split into microservices with API Gateway, service discovery and circuit breakers
+- [ ] Cloud deployment on AWS
+
+---
+
+## 👤 Author
+
+**Amandeep Singh**, Software Engineer
+[GitHub](https://github.com/AmandeepTanwarSoftwareEngineer)
+
+<div align="center">
+
+⭐ **If you find this project useful, consider giving it a star.**
+
+</div>
