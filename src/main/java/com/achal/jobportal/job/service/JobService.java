@@ -10,6 +10,8 @@ import com.achal.jobportal.job.dto.JobResponse;
 import com.achal.jobportal.job.entity.Job;
 import com.achal.jobportal.job.repository.JobRepository;
 import com.achal.jobportal.security.CurrentUserProvider;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -33,6 +35,8 @@ public class JobService {
         this.currentUserProvider = currentUserProvider;
     }
 
+    // A new job changes the first page, so the cached copy is removed.
+    @CacheEvict(cacheNames = "firstJobs", allEntries = true)
     @Transactional
     public JobResponse createJob(JobRequest request) {
         // A job is posted under the logged-in recruiter's company, so the company must exist first.
@@ -64,6 +68,9 @@ public class JobService {
     }
 
     // One page (page starts at 0) of jobs from all companies, newest first. Job seekers browse this to apply.
+    // Only the first page (the newest 5 jobs) is cached in Redis; other pages always come from the database.
+    // #p0 is the first argument (page). A negative page is also the first page.
+    @Cacheable(cacheNames = "firstJobs", key = "0", condition = "#p0 <= 0")
     @Transactional(readOnly = true)
     public PageResponse<JobResponse> getAllJobs(int page) {
         return PageResponse.from(jobRepository.findAllByOrderByCreatedAtDesc(pageOf(page)).map(JobResponse::from));

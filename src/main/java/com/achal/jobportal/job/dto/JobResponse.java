@@ -6,13 +6,17 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.io.Serializable;
 import java.time.LocalDateTime;
 
 // What the API sends back for a job. Only the company's id and name are included, not the whole Company.
 @Getter
 @NoArgsConstructor
 @AllArgsConstructor
-public class JobResponse {
+public class JobResponse implements Serializable {
+    // Redis stores cached objects as bytes, which needs Serializable.
+    private static final long serialVersionUID = 1L;
+
     private Long id;
     private String title;
     private String description;

@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.springframework.data.domain.Page;
 
+import java.io.Serializable;
 import java.util.List;
 
 // One page of results. Example:
@@ -13,7 +14,10 @@ import java.util.List;
 @Getter
 @NoArgsConstructor
 @AllArgsConstructor
-public class PageResponse<T> {
+public class PageResponse<T> implements Serializable {
+    // Redis stores cached objects as bytes, which needs Serializable.
+    private static final long serialVersionUID = 1L;
+
     private List<T> content;
     private int page;
     private int totalPages;

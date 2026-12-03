@@ -9,6 +9,8 @@
 ![Spring Security](https://img.shields.io/badge/Spring_Security-JWT-6DB33F?style=for-the-badge&logo=springsecurity&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-8-FF4438?style=for-the-badge&logo=redis&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Redis_container-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 
 [Features](#-features) •
 [Architecture](#-architecture) •
@@ -37,6 +39,7 @@
 - 🏢 **Data ownership checks**: a recruiter can review only applications to their own company's jobs
 - 🔑 **BCrypt password hashing**, with the same login error for a wrong email or password
 - 📄 **Server-side pagination** with a fixed page size and a stable response shape
+- 🚀 **Redis caching** of the first page of jobs, cleared when a new job is posted, with a 10-minute TTL
 - ⚡ **No N+1 queries** on job and application lists, using `@EntityGraph`
 - 🚫 **Duplicate protection** with a unique database constraint and a `409 Conflict` response
 - 🧯 **Global exception handling** with one consistent JSON error format
@@ -57,6 +60,7 @@ flowchart LR
         S --> R["Repositories<br/>Spring Data JPA"]
     end
     R --> DB[("🐬 MySQL")]
+    S <-->|"First page of jobs"| RD[("🟥 Redis<br/>Docker :6379")]
 ```
 
 ### Authentication flow
@@ -65,6 +69,7 @@ flowchart LR
 sequenceDiagram
     participant U as React app
     participant A as Spring Boot API
+    participant R as Redis
     participant D as MySQL
     U->>A: POST /api/auth/login
     A->>D: Find user by email
@@ -72,7 +77,13 @@ sequenceDiagram
     A-->>U: JWT (valid for 1 hour)
     U->>A: GET /api/jobs?page=0 (Bearer JWT)
     A->>A: Verify signature and expiry
-    A->>D: Fetch one page of jobs
+    A->>R: Look up first page
+    alt Cache hit
+        R-->>A: Cached page
+    else Cache miss
+        A->>D: Fetch first page of jobs
+        A->>R: Save with 10-minute TTL
+    end
     A-->>U: content, page, totalPages, totalElements
 ```
 
@@ -85,6 +96,8 @@ sequenceDiagram
 | **Backend** | Java 21, Spring Boot, Spring MVC, Spring Data JPA, Hibernate, Bean Validation, Lombok |
 | **Security** | Spring Security, OAuth2 Resource Server, JWT, BCrypt |
 | **Database** | MySQL |
+| **Caching** | Redis, Spring Cache |
+| **Containers** | Docker (for Redis) |
 | **Frontend** | React 19, Vite |
 | **Testing** | JUnit 5, Mockito, MockMvc |
 | **Build** | Maven, npm |
@@ -165,6 +178,7 @@ All endpoints except register and login need the header `Authorization: Bearer <
 
 - Java 21
 - MySQL running on port `3307` (change `spring.datasource.url` if yours uses another port)
+- Docker, to run Redis on port `6379`
 - Node.js 18, 20 or 22+
 
 ### 1. Clone the repository
@@ -193,7 +207,19 @@ $env:DB_PASSWORD="your-db-password"
 $env:JWT_SECRET="replace-with-a-random-string-of-32-plus-characters"
 ```
 
-### 3. Start the backend
+### 3. Start Redis
+
+```bash
+docker run -d --name jobportal-redis -p 6379:6379 redis:8
+```
+
+The container does not start by itself after a reboot. Start it again with:
+
+```bash
+docker start jobportal-redis
+```
+
+### 4. Start the backend
 
 ```bash
 ./mvnw spring-boot:run          # Windows: .\mvnw.cmd spring-boot:run
@@ -201,7 +227,7 @@ $env:JWT_SECRET="replace-with-a-random-string-of-32-plus-characters"
 
 The API runs on `http://localhost:8080`. The database `job_portal` and its tables are created automatically.
 
-### 4. Start the frontend
+### 5. Start the frontend
 
 ```bash
 cd frontend
@@ -221,6 +247,36 @@ MySQL must be running and the environment variables set.
 
 ---
 
+## ⚡ Caching
+
+Only the first page of all jobs (`GET /api/jobs?page=0`, the newest 5) is cached in Redis. Other pages and `/api/jobs/mine` always read from MySQL.
+
+| Event | What happens |
+|---|---|
+| First request | Read from MySQL, then saved in Redis |
+| Later requests | Served from Redis |
+| New job posted | Cache is cleared |
+| After 10 minutes | Cache entry expires |
+
+Changes made directly in MySQL can take up to 10 minutes to appear. Redis must be running, because the first page of jobs and job posting depend on it.
+
+To see cache hits and misses in the backend console, add this to `application.properties`:
+
+```properties
+logging.level.org.springframework.cache=TRACE
+```
+
+To inspect or clear the cached entry:
+
+```bash
+docker exec -it jobportal-redis redis-cli
+KEYS *
+TTL firstJobs::0
+DEL firstJobs::0
+```
+
+---
+
 ## 📂 Project Structure
 
 ```text
@@ -231,6 +287,7 @@ MySQL must be running and the environment variables set.
 │   ├── candidate/      # Job seeker profile
 │   ├── application/    # Apply, track and review applications
 │   ├── security/       # JWT and Spring Security configuration
+│   ├── config/         # Cache configuration
 │   ├── exception/      # Global error handling
 │   └── ...             # Shared user entity and DTOs
 ├── src/test/java       # Unit and web layer tests
@@ -245,8 +302,7 @@ These are **planned** and not yet part of the code.
 
 - [ ] Edit, delete and search jobs
 - [ ] Database indexes tuned and verified with `EXPLAIN`
-- [ ] Redis caching for job listings (cache-aside with TTL)
-- [ ] Docker and Docker Compose setup
+- [ ] Dockerfile for the app and Docker Compose setup
 - [ ] CI pipeline with GitHub Actions
 - [ ] Apache Kafka events for application status notifications
 - [ ] Split into microservices with API Gateway, service discovery and circuit breakers
