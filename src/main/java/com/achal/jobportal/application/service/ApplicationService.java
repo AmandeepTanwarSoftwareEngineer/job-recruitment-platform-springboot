@@ -17,6 +17,8 @@ import com.achal.jobportal.job.repository.JobRepository;
 import com.achal.jobportal.security.CurrentUserProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.achal.jobportal.notification.ApplicationSubmittedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -29,15 +31,17 @@ public class ApplicationService {
     private final JobRepository jobRepository;
     private final CompanyRepository companyRepository;
     private final CurrentUserProvider currentUserProvider;
+    private final ApplicationEventPublisher events;
 
     public ApplicationService(ApplicationRepository applicationRepository, CandidateRepository candidateRepository,
                               JobRepository jobRepository, CompanyRepository companyRepository,
-                              CurrentUserProvider currentUserProvider) {
+                              CurrentUserProvider currentUserProvider, ApplicationEventPublisher events) {
         this.applicationRepository = applicationRepository;
         this.candidateRepository = candidateRepository;
         this.jobRepository = jobRepository;
         this.companyRepository = companyRepository;
         this.currentUserProvider = currentUserProvider;
+        this.events = events;
     }
 
     // ---------- Job seeker ----------
@@ -64,6 +68,12 @@ public class ApplicationService {
         application.setCoverLetter(request.getCoverLetter());
 
         Application saved = applicationRepository.save(application);
+        // ApplicationEventProducer sends this to Kafka after the database commit.
+        events.publishEvent(new ApplicationSubmittedEvent(
+                saved.getId(),
+                user.getName(),
+                job.getTitle(),
+                job.getCompany().getRecruiter().getEmail()));
         return ApplicationResponse.forCandidate(saved);
     }
 
