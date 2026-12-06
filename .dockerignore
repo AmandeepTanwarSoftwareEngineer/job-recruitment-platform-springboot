@@ -1,0 +1,8 @@
+target
+frontend
+state
+.git
+.idea
+.env
+HELP.md
+*.md
