@@ -10,12 +10,14 @@
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-8-FF4438?style=for-the-badge&logo=redis&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-Redis_container-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![Kafka](https://img.shields.io/badge/Apache_Kafka-3.9-231F20?style=for-the-badge&logo=apachekafka&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 
 [Features](#-features) •
 [Architecture](#-architecture) •
 [API](#-api-reference) •
 [Getting Started](#-getting-started) •
+[Notifications](#-notifications) •
 [Roadmap](#-roadmap)
 
 </div>
@@ -31,6 +33,7 @@
 | View own jobs and all jobs, with pagination | Apply with an optional cover letter |
 | See applications received for own jobs | Track the status of every application |
 | Update application status and add a private note | One application per job, duplicates are blocked |
+| Get an email when someone applies | |
 
 ### Engineering highlights
 
@@ -40,6 +43,8 @@
 - 🔑 **BCrypt password hashing**, with the same login error for a wrong email or password
 - 📄 **Server-side pagination** with a fixed page size and a stable response shape
 - 🚀 **Redis caching** of the first page of jobs, cleared when a new job is posted, with a 10-minute TTL
+- 📨 **Event-driven notifications**: a new application is published to Kafka after the database commit, and a consumer emails the recruiter
+- 🐳 **One-command deployment** of the whole stack with Docker Compose
 - ⚡ **No N+1 queries** on job and application lists, using `@EntityGraph`
 - 🚫 **Duplicate protection** with a unique database constraint and a `409 Conflict` response
 - 🧯 **Global exception handling** with one consistent JSON error format
@@ -60,7 +65,10 @@ flowchart LR
         S --> R["Repositories<br/>Spring Data JPA"]
     end
     R --> DB[("🐬 MySQL")]
-    S <-->|"First page of jobs"| RD[("🟥 Redis<br/>Docker :6379")]
+    S <-->|"First page of jobs"| RD[("🟥 Redis<br/>:6379")]
+    S -->|"application-submitted"| K[["📨 Kafka<br/>:9092"]]
+    K --> N["Notification consumer"]
+    N -->|SMTP| M["📧 Mailpit / Gmail<br/>:1025"]
 ```
 
 ### Authentication flow
@@ -87,6 +95,24 @@ sequenceDiagram
     A-->>U: content, page, totalPages, totalElements
 ```
 
+### Notification flow
+
+```mermaid
+sequenceDiagram
+    participant U as Job seeker
+    participant A as Spring Boot API
+    participant D as MySQL
+    participant K as Kafka
+    participant M as Mail server
+    U->>A: POST /api/applications
+    A->>D: Save application
+    D-->>A: Commit
+    A->>K: Publish application-submitted (after commit)
+    A-->>U: Application saved
+    K->>A: Consumer receives the event
+    A->>M: Email the recruiter
+```
+
 ---
 
 ## 🧰 Tech Stack
@@ -97,7 +123,9 @@ sequenceDiagram
 | **Security** | Spring Security, OAuth2 Resource Server, JWT, BCrypt |
 | **Database** | MySQL |
 | **Caching** | Redis, Spring Cache |
-| **Containers** | Docker (for Redis) |
+| **Messaging** | Apache Kafka, Spring for Apache Kafka |
+| **Email** | Spring Mail, Mailpit (local test inbox) |
+| **Containers** | Docker, Docker Compose, nginx (serves the frontend) |
 | **Frontend** | React 19, Vite |
 | **Testing** | JUnit 5, Mockito, MockMvc |
 | **Build** | Maven, npm |
@@ -174,21 +202,46 @@ All endpoints except register and login need the header `Authorization: Bearer <
 
 ## 🚀 Getting Started
 
-### Prerequisites
-
-- Java 21
-- MySQL running on port `3307` (change `spring.datasource.url` if yours uses another port)
-- Docker, to run Redis on port `6379`
-- Node.js 18, 20 or 22+
-
-### 1. Clone the repository
+### Clone the repository
 
 ```bash
 git clone https://github.com/AmandeepTanwarSoftwareEngineer/job-recruitment-platform-springboot.git
 cd job-recruitment-platform-springboot
 ```
 
-### 2. Set environment variables
+### Option A: Docker Compose (easiest)
+
+Needs only Docker. It starts the app, the React frontend, MySQL, Redis, Kafka and Mailpit.
+
+Create a `.env` file next to `docker-compose.yml`:
+
+```env
+DB_PASSWORD=your-db-password
+JWT_SECRET=replace-with-a-random-string-of-32-plus-characters
+```
+
+```bash
+docker compose up --build
+```
+
+| What | URL |
+|---|---|
+| App (frontend) | http://localhost:5173 |
+| API | http://localhost:8080 |
+| Mailpit inbox (notification emails) | http://localhost:8025 |
+
+Stop with `docker compose down`. Add `-v` to also delete the MySQL data.
+
+### Option B: Run each part yourself
+
+#### Prerequisites
+
+- Java 21
+- MySQL running on port `3307` (change `spring.datasource.url` if yours uses another port)
+- Docker, to run Redis, Kafka and Mailpit
+- Node.js 18, 20 or 22+
+
+#### 1. Set environment variables
 
 | Variable | Description |
 |---|---|
@@ -207,19 +260,21 @@ $env:DB_PASSWORD="your-db-password"
 $env:JWT_SECRET="replace-with-a-random-string-of-32-plus-characters"
 ```
 
-### 3. Start Redis
+#### 2. Start Redis, Kafka and Mailpit
 
 ```bash
 docker run -d --name jobportal-redis -p 6379:6379 redis:8
+docker run -d --name jobportal-kafka -p 9092:9092 apache/kafka:3.9.0
+docker run -d --name jobportal-mailpit -p 1025:1025 -p 8025:8025 axllent/mailpit
 ```
 
-The container does not start by itself after a reboot. Start it again with:
+The containers do not start by themselves after a reboot. Start them again with:
 
 ```bash
-docker start jobportal-redis
+docker start jobportal-redis jobportal-kafka jobportal-mailpit
 ```
 
-### 4. Start the backend
+#### 3. Start the backend
 
 ```bash
 ./mvnw spring-boot:run          # Windows: .\mvnw.cmd spring-boot:run
@@ -227,7 +282,7 @@ docker start jobportal-redis
 
 The API runs on `http://localhost:8080`. The database `job_portal` and its tables are created automatically.
 
-### 5. Start the frontend
+#### 4. Start the frontend
 
 ```bash
 cd frontend
@@ -266,7 +321,7 @@ To see cache hits and misses in the backend console, add this to `application.pr
 logging.level.org.springframework.cache=TRACE
 ```
 
-To inspect or clear the cached entry:
+To inspect or clear the cached entry (with Docker Compose, use `docker compose exec redis redis-cli` instead):
 
 ```bash
 docker exec -it jobportal-redis redis-cli
@@ -274,6 +329,32 @@ KEYS *
 TTL firstJobs::0
 DEL firstJobs::0
 ```
+
+---
+
+## 📨 Notifications
+
+When a job seeker applies, the recruiter who owns the job gets an email.
+
+1. After the application is saved and committed, `ApplicationEventProducer` publishes an `ApplicationSubmittedEvent` to the Kafka topic `application-submitted`.
+2. `NotificationConsumer` (consumer group `notifications`) reads it and sends the email through Spring Mail.
+
+If Kafka is down, applying still works. The send fails after 3 seconds and the error is logged, so that email is not sent. A message that is not valid JSON is logged and skipped.
+
+**Mail server.** The default is Mailpit, a local test inbox that catches every email. Open **http://localhost:8025** to read them. No password is needed.
+
+To send real email through Gmail, set these environment variables:
+
+| Variable | Value |
+|---|---|
+| `MAIL_HOST` | `smtp.gmail.com` |
+| `MAIL_PORT` | `587` |
+| `MAIL_AUTH` | `true` |
+| `MAIL_STARTTLS` | `true` |
+| `MAIL_USERNAME` | Your Gmail address |
+| `MAIL_PASSWORD` | A Google App Password |
+
+Only new applications send an email. Status updates do not notify the candidate yet.
 
 ---
 
@@ -286,12 +367,16 @@ DEL firstJobs::0
 │   ├── job/            # Job posting and listing
 │   ├── candidate/      # Job seeker profile
 │   ├── application/    # Apply, track and review applications
+│   ├── notification/   # Kafka producer, consumer and email
 │   ├── security/       # JWT and Spring Security configuration
 │   ├── config/         # Cache configuration
 │   ├── exception/      # Global error handling
 │   └── ...             # Shared user entity and DTOs
 ├── src/test/java       # Unit and web layer tests
-└── frontend/src        # React application
+├── frontend/src        # React application
+├── frontend/Dockerfile # Builds the React app and serves it with nginx
+├── Dockerfile          # Builds the Spring Boot jar and runs it
+└── docker-compose.yml  # Full stack: app, frontend, MySQL, Redis, Kafka, Mailpit
 ```
 
 ---
@@ -302,9 +387,8 @@ These are **planned** and not yet part of the code.
 
 - [ ] Edit, delete and search jobs
 - [ ] Database indexes tuned and verified with `EXPLAIN`
-- [ ] Dockerfile for the app and Docker Compose setup
 - [ ] CI pipeline with GitHub Actions
-- [ ] Apache Kafka events for application status notifications
+- [ ] Email the candidate when the application status changes
 - [ ] Split into microservices with API Gateway, service discovery and circuit breakers
 - [ ] Cloud deployment on AWS
 
