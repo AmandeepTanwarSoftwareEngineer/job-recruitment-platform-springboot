@@ -32,7 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 // Checks that a token from login actually opens a protected endpoint (GET /api/users/{id}),
 // and that requests without a valid one are turned away.
 @WebMvcTest(value = UserController.class, properties = "app.jwt.secret=" + SecurityConfigTest.SECRET)
-@Import({SecurityConfig.class, JwtService.class})
+@Import({SecurityConfig.class, AuthSecurityConfig.class, JwtService.class})
 class SecurityConfigTest {
 
     static final String SECRET = "test-secret-that-is-at-least-32-bytes";
@@ -94,6 +94,7 @@ class SecurityConfigTest {
     private static User asha() {
         User user = new User();
         user.setId(1L);
+        user.setName("Asha");
         user.setEmail("asha@example.com");
         user.setRole(Role.JOB_SEEKER);
         return user;
