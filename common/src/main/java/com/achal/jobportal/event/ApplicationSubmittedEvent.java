@@ -1,5 +1,6 @@
-package com.achal.jobportal.notification;
+package com.achal.jobportal.event;
 
+// Sent by the application service (topic "application-submitted"), read by the notification service.
 public record ApplicationSubmittedEvent(
         Long applicationId,
         String candidateName,
