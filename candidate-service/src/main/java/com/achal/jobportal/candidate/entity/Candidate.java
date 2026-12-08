@@ -1,7 +1,13 @@
 package com.achal.jobportal.candidate.entity;
 
-import com.achal.jobportal.entity.User;
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -19,10 +25,18 @@ public class Candidate {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    // One user = one candidate profile.
-    @OneToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "user_id", nullable = false, unique = true)
-    private User user;
+    // One user = one candidate profile. The users table is in the auth service's database,
+    // so this is a plain id (no foreign key, no @OneToOne).
+    @Column(name = "user_id", nullable = false, unique = true)
+    private Long userId;
+
+    // Copied from the login token each time the profile is saved, so this service
+    // can show them without calling the auth service.
+    @Column(nullable = false, length = 100)
+    private String name;
+
+    @Column(nullable = false, length = 150)
+    private String email;
 
     @Column(length = 20)
     private String phone;
