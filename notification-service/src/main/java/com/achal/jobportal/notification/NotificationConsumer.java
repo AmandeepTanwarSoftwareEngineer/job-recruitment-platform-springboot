@@ -1,12 +1,12 @@
 package com.achal.jobportal.notification;
 
-
-import org.springframework.stereotype.Component;
+import com.achal.jobportal.event.ApplicationSubmittedEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.stereotype.Component;
 
 @Component
 public class NotificationConsumer {
@@ -20,6 +20,7 @@ public class NotificationConsumer {
     }
 
     // Spring keeps checking this topic and calls the method for each message.
+    // The application service publishes to it after an application is saved.
     @KafkaListener(topics = "application-submitted")
     public void onApplication(ApplicationSubmittedEvent event) {
         SimpleMailMessage mail = new SimpleMailMessage();
