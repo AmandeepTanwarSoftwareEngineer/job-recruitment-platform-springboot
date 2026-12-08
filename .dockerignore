@@ -1,8 +1,9 @@
-target
+**/target
 frontend
 state
 .git
 .idea
+.claude
 .env
 HELP.md
 *.md
