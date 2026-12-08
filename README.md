@@ -54,45 +54,71 @@
 
 ## 🏗 Architecture
 
-A layered Spring Boot application with a React single-page frontend.
+Microservices behind an API gateway, with a React single-page frontend. Each service is its own Spring Boot app with its own database.
 
 ```mermaid
 flowchart LR
-    UI["⚛️ React + Vite<br/>:5173"] -->|"REST /api + Bearer token"| SEC["🔐 Spring Security<br/>JWT validation"]
-    subgraph API["☕ Spring Boot :8080"]
-        SEC --> C["Controllers"]
-        C --> S["Services"]
-        S --> R["Repositories<br/>Spring Data JPA"]
-    end
-    R --> DB[("🐬 MySQL")]
-    S <-->|"First page of jobs"| RD[("🟥 Redis<br/>:6379")]
-    S -->|"application-submitted"| K[["📨 Kafka<br/>:9092"]]
-    K --> N["Notification consumer"]
-    N -->|SMTP| M["📧 Mailpit / Gmail<br/>:1025"]
+    UI["⚛️ React + nginx<br/>:5173"] -->|"/api + Bearer token"| GW["🚪 API Gateway<br/>:8080<br/>checks JWT, routes"]
+    GW -->|"/api/auth, /api/users"| AUTH["🔐 auth-service<br/>:8081"]
+    GW -->|"/api/candidates"| CAND["👩‍💻 candidate-service<br/>:8082"]
+    GW -->|"/api/companies, /api/jobs"| JOB["🏢 job-service<br/>:8083"]
+    GW -->|"/api/applications"| APP["📄 application-service<br/>:8084"]
+    APP -->|"REST: GET /internal/jobs/{id}"| JOB
+    APP -->|"REST: GET /api/candidates/me"| CAND
+    AUTH --> DB1[("auth_db")]
+    CAND --> DB2[("candidate_db")]
+    JOB --> DB3[("job_db")]
+    JOB <-->|"first page of jobs"| RD[("🟥 Redis")]
+    APP --> DB4[("application_db")]
+    CAND -->|"candidate-profile-updated"| K[["📨 Kafka"]]
+    K --> APP
+    APP -->|"application-submitted"| K
+    K --> NOTI["📧 notification-service"]
+    NOTI -->|SMTP| M["Mailpit / Gmail"]
 ```
+
+| Service | Owns | Port |
+|---|---|---|
+| **gateway** | Nothing. Checks the JWT and forwards `/api/**` to the right service | 8080 |
+| **auth-service** | `users` (`auth_db`). Register, login, signs the JWT | 8081 |
+| **candidate-service** | `candidates` (`candidate_db`). Job seeker profile | 8082 |
+| **job-service** | `companies`, `jobs` (`job_db`), Redis cache | 8083 |
+| **application-service** | `applications` (`application_db`) | 8084 |
+| **notification-service** | Nothing. Kafka consumer that sends emails | none |
+| **common** (library, not a service) | Error handling, JWT checking, current user, Kafka event classes | |
+
+**How the services work together**
+
+- **One database per service.** No service reads another service's tables. Links between services are plain ids (for example `applications.job_id`), not foreign keys.
+- **JWT everywhere.** Only auth-service signs tokens. The token carries the user's id, name, email and role, so the other services know who is calling without asking auth-service. All services share `JWT_SECRET` and check the token themselves.
+- **REST when an answer is needed now.** When someone applies, application-service calls job-service (does the job exist, who owns it) and candidate-service (the profile). It forwards the user's token on those calls. If a service is down, the user gets `503`.
+- **Kafka when nobody has to wait.** `application-submitted` makes the recruiter's email go out. `candidate-profile-updated` keeps the candidate details that application-service stores on each application up to date.
+- **Private endpoints.** `/internal/**` is for service-to-service calls only. The gateway forwards only `/api/**`, so the browser can't reach it.
 
 ### Authentication flow
 
 ```mermaid
 sequenceDiagram
     participant U as React app
-    participant A as Spring Boot API
+    participant G as Gateway
+    participant A as auth-service
+    participant J as job-service
     participant R as Redis
-    participant D as MySQL
-    U->>A: POST /api/auth/login
-    A->>D: Find user by email
-    A->>A: Verify BCrypt hash
+    U->>G: POST /api/auth/login
+    G->>A: forward (public path)
+    A->>A: Find user, verify BCrypt hash
     A-->>U: JWT (valid for 1 hour)
-    U->>A: GET /api/jobs?page=0 (Bearer JWT)
-    A->>A: Verify signature and expiry
-    A->>R: Look up first page
+    U->>G: GET /api/jobs?page=0 (Bearer JWT)
+    G->>G: Verify signature and expiry
+    G->>J: forward
+    J->>J: Verify the token again
+    J->>R: Look up first page
     alt Cache hit
-        R-->>A: Cached page
+        R-->>J: Cached page
     else Cache miss
-        A->>D: Fetch first page of jobs
-        A->>R: Save with 10-minute TTL
+        J->>J: Read job_db, save page in Redis (10-minute TTL)
     end
-    A-->>U: content, page, totalPages, totalElements
+    J-->>U: content, page, totalPages, totalElements
 ```
 
 ### Notification flow
@@ -100,17 +126,19 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant U as Job seeker
-    participant A as Spring Boot API
-    participant D as MySQL
+    participant A as application-service
+    participant C as candidate-service
+    participant J as job-service
     participant K as Kafka
-    participant M as Mail server
-    U->>A: POST /api/applications
-    A->>D: Save application
-    D-->>A: Commit
+    participant N as notification-service
+    U->>A: POST /api/applications (via gateway)
+    A->>C: GET /api/candidates/me (user's token)
+    A->>J: GET /internal/jobs/{id} (user's token)
+    A->>A: Save application in application_db
     A->>K: Publish application-submitted (after commit)
-    A-->>U: Application saved
-    K->>A: Consumer receives the event
-    A->>M: Email the recruiter
+    A-->>U: 201 Application saved
+    K->>N: Event
+    N->>N: Email the recruiter
 ```
 
 ---
@@ -119,7 +147,8 @@ sequenceDiagram
 
 | Layer | Technology |
 |---|---|
-| **Backend** | Java 21, Spring Boot, Spring MVC, Spring Data JPA, Hibernate, Bean Validation, Lombok |
+| **Backend** | Java 21, Spring Boot 4.2, Spring MVC, Spring Data JPA, Hibernate, Bean Validation, Lombok |
+| **Microservices** | Spring Cloud Gateway (Server MVC), HTTP service clients (`@HttpExchange` + `RestClient`), database per service |
 | **Security** | Spring Security, OAuth2 Resource Server, JWT, BCrypt |
 | **Database** | MySQL |
 | **Caching** | Redis, Spring Cache |
@@ -134,7 +163,7 @@ sequenceDiagram
 
 ## 📡 API Reference
 
-All endpoints except register and login need the header `Authorization: Bearer <token>`.
+All endpoints go through the gateway on port 8080. All of them except register and login need the header `Authorization: Bearer <token>`.
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
@@ -211,7 +240,7 @@ cd job-recruitment-platform-springboot
 
 ### Option A: Docker Compose (easiest)
 
-Needs only Docker. It starts the app, the React frontend, MySQL, Redis, Kafka and Mailpit.
+Needs only Docker. It starts the gateway, the five services, the React frontend, MySQL, Redis, Kafka and Mailpit.
 
 Create a `.env` file next to `docker-compose.yml`:
 
@@ -227,7 +256,7 @@ docker compose up --build
 | What | URL |
 |---|---|
 | App (frontend) | http://localhost:5173 |
-| API | http://localhost:8080 |
+| API (gateway) | http://localhost:8080 |
 | Mailpit inbox (notification emails) | http://localhost:8025 |
 
 Stop with `docker compose down`. Add `-v` to also delete the MySQL data.
@@ -276,11 +305,24 @@ docker start jobportal-redis jobportal-kafka jobportal-mailpit
 
 #### 3. Start the backend
 
+Build everything once (this also installs the `common` library the services use):
+
 ```bash
-./mvnw spring-boot:run          # Windows: .\mvnw.cmd spring-boot:run
+./mvnw install -DskipTests      # Windows: .\mvnw.cmd install -DskipTests
 ```
 
-The API runs on `http://localhost:8080`. The database `job_portal` and its tables are created automatically.
+Then start each service in its own terminal:
+
+```bash
+./mvnw -pl auth-service spring-boot:run
+./mvnw -pl candidate-service spring-boot:run
+./mvnw -pl job-service spring-boot:run
+./mvnw -pl application-service spring-boot:run
+./mvnw -pl notification-service spring-boot:run
+./mvnw -pl gateway spring-boot:run
+```
+
+The gateway runs on `http://localhost:8080`. Each service creates its own database (`auth_db`, `candidate_db`, `job_db`, `application_db`) and tables automatically.
 
 #### 4. Start the frontend
 
@@ -298,7 +340,7 @@ Open **http://localhost:5173**. Vite forwards `/api` requests to the backend.
 ./mvnw test                     # Windows: .\mvnw.cmd test
 ```
 
-MySQL must be running and the environment variables set.
+The tests need no database, Kafka or environment variables.
 
 ---
 
@@ -336,8 +378,10 @@ DEL firstJobs::0
 
 When a job seeker applies, the recruiter who owns the job gets an email.
 
-1. After the application is saved and committed, `ApplicationEventProducer` publishes an `ApplicationSubmittedEvent` to the Kafka topic `application-submitted`.
-2. `NotificationConsumer` (consumer group `notifications`) reads it and sends the email through Spring Mail.
+1. After the application is saved and committed, `ApplicationEventProducer` in application-service publishes an `ApplicationSubmittedEvent` to the Kafka topic `application-submitted`.
+2. `NotificationConsumer` in notification-service (consumer group `notifications`) reads it and sends the email through Spring Mail.
+
+If notification-service is down, applying still works. The events wait in Kafka and the emails go out when the service starts again.
 
 If Kafka is down, applying still works. The send fails after 3 seconds and the error is logged, so that email is not sent. A message that is not valid JSON is logged and skipped.
 
@@ -361,22 +405,17 @@ Only new applications send an email. Status updates do not notify the candidate 
 ## 📂 Project Structure
 
 ```text
-├── src/main/java/com/achal/jobportal
-│   ├── auth/           # Register and login
-│   ├── company/        # Recruiter company profile
-│   ├── job/            # Job posting and listing
-│   ├── candidate/      # Job seeker profile
-│   ├── application/    # Apply, track and review applications
-│   ├── notification/   # Kafka producer, consumer and email
-│   ├── security/       # JWT and Spring Security configuration
-│   ├── config/         # Cache configuration
-│   ├── exception/      # Global error handling
-│   └── ...             # Shared user entity and DTOs
-├── src/test/java       # Unit and web layer tests
-├── frontend/src        # React application
-├── frontend/Dockerfile # Builds the React app and serves it with nginx
-├── Dockerfile          # Builds the Spring Boot jar and runs it
-└── docker-compose.yml  # Full stack: app, frontend, MySQL, Redis, Kafka, Mailpit
+├── pom.xml                 # Parent Maven project: lists every module
+├── common/                 # Shared library: errors, JWT checking, current user, Kafka events
+├── gateway/                # API Gateway (Spring Cloud Gateway): routes /api/** to the services
+├── auth-service/           # Users, register, login, signs JWTs (+ the tests)
+├── candidate-service/      # Job seeker profile, publishes profile changes to Kafka
+├── job-service/            # Companies and jobs, Redis cache, /internal/jobs/{id}
+├── application-service/    # Apply, track and review; calls job and candidate services
+├── notification-service/   # Kafka consumer that sends emails
+├── frontend/               # React application (nginx forwards /api to the gateway)
+├── Dockerfile              # One Dockerfile for every service (build arg SERVICE)
+└── docker-compose.yml      # Full stack: gateway, services, frontend, MySQL, Redis, Kafka, Mailpit
 ```
 
 ---
@@ -389,7 +428,8 @@ These are **planned** and not yet part of the code.
 - [ ] Database indexes tuned and verified with `EXPLAIN`
 - [ ] CI pipeline with GitHub Actions
 - [ ] Email the candidate when the application status changes
-- [ ] Split into microservices with API Gateway, service discovery and circuit breakers
+- [x] Split into microservices with an API Gateway and a database per service
+- [ ] Service discovery (Eureka), circuit breakers (Resilience4j) and distributed tracing
 - [ ] Cloud deployment on AWS
 
 ---
