@@ -30,6 +30,8 @@ public class JwtService {
                 .subject(String.valueOf(user.getId())) // the id, since an email can change
                 .issuedAt(now)
                 .expiresAt(now.plus(expiration))
+                // The other services have no users table, so they read name, email and role from here.
+                .claim("name", user.getName())
                 .claim("email", user.getEmail())
                 .claim("role", user.getRole().name())
                 .build();
