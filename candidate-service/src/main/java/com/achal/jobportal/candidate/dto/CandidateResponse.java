@@ -7,11 +7,13 @@ import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 
-// What the API sends back for a candidate. Only safe user fields are included, never the password.
+// What the API sends back for a candidate. The application service also reads this
+// (GET /api/candidates/me) when a job seeker applies.
 @Getter
 @NoArgsConstructor
 @AllArgsConstructor
 public class CandidateResponse {
+
     private Long id;
     private Long userId;
     private String name;
@@ -24,13 +26,12 @@ public class CandidateResponse {
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
-    // Call this inside the service (in the transaction), because user is loaded lazily.
     public static CandidateResponse from(Candidate candidate) {
         return new CandidateResponse(
                 candidate.getId(),
-                candidate.getUser().getId(),
-                candidate.getUser().getName(),
-                candidate.getUser().getEmail(),
+                candidate.getUserId(),
+                candidate.getName(),
+                candidate.getEmail(),
                 candidate.getPhone(),
                 candidate.getSkills(),
                 candidate.getExperienceYears(),
