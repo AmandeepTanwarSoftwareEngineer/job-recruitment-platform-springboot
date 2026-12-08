@@ -2,8 +2,6 @@ package com.achal.jobportal.application.dto;
 
 import com.achal.jobportal.application.entity.Application;
 import com.achal.jobportal.application.entity.ApplicationStatus;
-import com.achal.jobportal.candidate.entity.Candidate;
-import com.achal.jobportal.job.entity.Job;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -11,11 +9,12 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 // What the API sends back for an application: the job, the candidate and the status.
-// Build it inside the service (in the transaction), because job and candidate are loaded lazily.
+// Same JSON shape as before the split, so the frontend did not change.
 @Getter
 @NoArgsConstructor
 @AllArgsConstructor
 public class ApplicationResponse {
+
     private Long id;
     private ApplicationStatus status;
     private String coverLetter;
@@ -48,8 +47,6 @@ public class ApplicationResponse {
     }
 
     private static ApplicationResponse build(Application application, String recruiterNote) {
-        Job job = application.getJob();
-        Candidate candidate = application.getCandidate();
         return new ApplicationResponse(
                 application.getId(),
                 application.getStatus(),
@@ -58,17 +55,17 @@ public class ApplicationResponse {
                 application.getAppliedAt(),
                 application.getReviewedAt(),
                 application.getUpdatedAt(),
-                job.getId(),
-                job.getTitle(),
-                job.getCompany().getName(),
-                candidate.getId(),
-                candidate.getUser().getName(),
-                candidate.getUser().getEmail(),
-                candidate.getPhone(),
-                candidate.getSkills(),
-                candidate.getExperienceYears(),
-                candidate.getCurrentLocation(),
-                candidate.getResumeUrl()
+                application.getJobId(),
+                application.getJobTitle(),
+                application.getCompanyName(),
+                application.getCandidateId(),
+                application.getCandidateName(),
+                application.getCandidateEmail(),
+                application.getCandidatePhone(),
+                application.getCandidateSkills(),
+                application.getCandidateExperienceYears(),
+                application.getCandidateLocation(),
+                application.getCandidateResumeUrl()
         );
     }
 }
