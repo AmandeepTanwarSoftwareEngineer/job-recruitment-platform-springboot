@@ -26,7 +26,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Web layer + the real SecurityConfig, so this also checks that register and login are reachable without a token.
-@WebMvcTest(value = AuthController.class, properties = "app.jwt.secret=test-secret-that-is-at-least-32-bytes")
+@WebMvcTest(value = AuthController.class, properties = {
+        "app.jwt.secret=test-secret-that-is-at-least-32-bytes",
+        "app.security.public-paths=/api/auth/register,/api/auth/login"})
 @Import(SecurityConfig.class)
 class AuthControllerTest {
 

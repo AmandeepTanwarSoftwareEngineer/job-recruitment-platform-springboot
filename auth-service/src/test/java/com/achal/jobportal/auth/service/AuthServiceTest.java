@@ -137,6 +137,7 @@ class AuthServiceTest {
 
         Jwt jwt = jwtDecoder.decode(response.getToken()); // throws if the signature is wrong
         assertThat(jwt.getSubject()).isEqualTo("7");
+        assertThat(jwt.getClaimAsString("name")).isEqualTo("Asha");
         assertThat(jwt.getClaimAsString("email")).isEqualTo("asha@example.com");
         assertThat(jwt.getClaimAsString("role")).isEqualTo("RECRUITER");
         assertThat(jwt.getExpiresAt()).isAfter(Instant.now().plus(Duration.ofMinutes(59)));
