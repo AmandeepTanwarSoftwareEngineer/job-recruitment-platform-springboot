@@ -5,11 +5,12 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-// What the API sends back for a company. Only the recruiter's id is included, not the whole User.
+// What the API sends back for a company. Only the recruiter's id is included.
 @Getter
 @NoArgsConstructor
 @AllArgsConstructor
 public class CompanyResponse {
+
     private Long id;
     private String name;
     private String description;
@@ -22,7 +23,7 @@ public class CompanyResponse {
                 company.getName(),
                 company.getDescription(),
                 company.getLocation(),
-                company.getRecruiter().getId()
+                company.getRecruiterId()
         );
     }
 }
