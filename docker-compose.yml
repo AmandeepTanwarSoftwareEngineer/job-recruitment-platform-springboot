@@ -1,36 +1,97 @@
-# Runs the app with everything it needs: MySQL, Redis, Kafka and Mailpit (test inbox).
+# Runs every microservice with everything it needs: MySQL, Redis, Kafka and Mailpit (test inbox).
 # Put DB_PASSWORD and JWT_SECRET (min 32 chars) in a .env file next to this file.
 #   docker compose up --build   (then open http://localhost:5173)
+# Push the images to Docker Hub (for docker-compose.prod.yml):
+#   docker compose build && docker compose push
+#
+# Only the frontend (5173), the gateway (8080) and Mailpit (8025) are open on your computer.
+# The services talk to each other inside Docker's network by name (e.g. http://job-service:8083).
+
+# Settings shared by the services that have a database and check tokens.
+x-service-env: &service-env
+  DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
 services:
-  app:
-    build: .
+  gateway:
+    build: { context: ., args: { SERVICE: gateway } }
+    image: amandeep90/jobportal-gateway:latest
     ports:
       - "8080:8080"
     environment:
-      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
-      # These override the localhost values in application.properties.
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/job_portal?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false
+      AUTH_SERVICE_URL: http://auth-service:8081
+      CANDIDATE_SERVICE_URL: http://candidate-service:8082
+      JOB_SERVICE_URL: http://job-service:8083
+      APPLICATION_SERVICE_URL: http://application-service:8084
+    depends_on:
+      - auth-service
+      - candidate-service
+      - job-service
+      - application-service
+
+  auth-service:
+    build: { context: ., args: { SERVICE: auth-service } }
+    image: amandeep90/jobportal-auth-service:latest
+    environment:
+      <<: *service-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/auth_db?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false
+    depends_on:
+      mysql: { condition: service_healthy }
+
+  candidate-service:
+    build: { context: ., args: { SERVICE: candidate-service } }
+    image: amandeep90/jobportal-candidate-service:latest
+    environment:
+      <<: *service-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/candidate_db?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false
+    depends_on:
+      mysql: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+
+  job-service:
+    build: { context: ., args: { SERVICE: job-service } }
+    image: amandeep90/jobportal-job-service:latest
+    environment:
+      <<: *service-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/job_db?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false
       SPRING_DATA_REDIS_HOST: redis
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  application-service:
+    build: { context: ., args: { SERVICE: application-service } }
+    image: amandeep90/jobportal-application-service:latest
+    environment:
+      <<: *service-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/application_db?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false
+      JOB_SERVICE_URL: http://job-service:8083
+      CANDIDATE_SERVICE_URL: http://candidate-service:8082
+    depends_on:
+      mysql: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+
+  notification-service:
+    build: { context: ., args: { SERVICE: notification-service } }
+    image: amandeep90/jobportal-notification-service:latest
+    environment:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       MAIL_HOST: mailpit
     depends_on:
-      mysql:
-        condition: service_healthy
-      redis:
-        condition: service_started
-      kafka:
-        condition: service_healthy
-      mailpit:
-        condition: service_started
+      kafka: { condition: service_healthy }
+      mailpit: { condition: service_started }
 
   frontend:
     build: ./frontend
+    image: amandeep90/jobportal-frontend:latest
     ports:
       - "5173:80" # open http://localhost:5173
     depends_on:
-      - app
+      - gateway
 
+  # One MySQL server, but each service has its own database (auth_db, candidate_db, job_db, application_db).
   mysql:
     image: mysql:8.4
     environment:
