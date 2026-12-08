@@ -3,35 +3,82 @@
 #   docker compose -f docker-compose.prod.yml up -d   (then open http://localhost:5173)
 # Update to the newest images:
 #   docker compose -f docker-compose.prod.yml pull
+
+x-service-env: &service-env
+  DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
 services:
-  app:
-    image: amandeep90/jobportal-app:latest
+  gateway:
+    image: amandeep90/jobportal-gateway:latest
     ports:
       - "8080:8080"
     environment:
-      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
-      # These override the localhost values in application.properties.
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/job_portal?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false
+      AUTH_SERVICE_URL: http://auth-service:8081
+      CANDIDATE_SERVICE_URL: http://candidate-service:8082
+      JOB_SERVICE_URL: http://job-service:8083
+      APPLICATION_SERVICE_URL: http://application-service:8084
+    depends_on:
+      - auth-service
+      - candidate-service
+      - job-service
+      - application-service
+
+  auth-service:
+    image: amandeep90/jobportal-auth-service:latest
+    environment:
+      <<: *service-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/auth_db?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false
+    depends_on:
+      mysql: { condition: service_healthy }
+
+  candidate-service:
+    image: amandeep90/jobportal-candidate-service:latest
+    environment:
+      <<: *service-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/candidate_db?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false
+    depends_on:
+      mysql: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+
+  job-service:
+    image: amandeep90/jobportal-job-service:latest
+    environment:
+      <<: *service-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/job_db?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false
       SPRING_DATA_REDIS_HOST: redis
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  application-service:
+    image: amandeep90/jobportal-application-service:latest
+    environment:
+      <<: *service-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/application_db?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false
+      JOB_SERVICE_URL: http://job-service:8083
+      CANDIDATE_SERVICE_URL: http://candidate-service:8082
+    depends_on:
+      mysql: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+
+  notification-service:
+    image: amandeep90/jobportal-notification-service:latest
+    environment:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       MAIL_HOST: mailpit
     depends_on:
-      mysql:
-        condition: service_healthy
-      redis:
-        condition: service_started
-      kafka:
-        condition: service_healthy
-      mailpit:
-        condition: service_started
+      kafka: { condition: service_healthy }
+      mailpit: { condition: service_started }
 
   frontend:
     image: amandeep90/jobportal-frontend:latest
     ports:
       - "5173:80" # open http://localhost:5173
     depends_on:
-      - app
+      - gateway
 
   mysql:
     image: mysql:8.4
