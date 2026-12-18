@@ -1,0 +1,82 @@
+# Compose file for a small server (AWS EC2 t3.small, 2 GiB RAM). Nothing is built here:
+# the images come from Docker Hub.
+#
+# On the server this file is saved as docker-compose.yml, next to a .env file that has
+#   DB_PASSWORD=...   (the MySQL root password)
+#   JWT_SECRET=...    (at least 32 characters)
+# See .env.example. Then:
+#   docker compose pull
+#   docker compose up -d
+#
+# Differences from docker-compose.prod.yml:
+#   - the website is on port 80 (a normal address, no :5173)
+#   - the API port 8080 is NOT published; the website's nginx reaches it inside Docker
+#   - every container restarts by itself (after a crash or a server reboot)
+#   - every container has a memory limit, so one cannot eat all the RAM
+#   - log files are capped, so they cannot fill the disk
+name: jobportal
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  app:
+    image: amandeep90/jobportal-app:latest
+    restart: unless-stopped
+    mem_limit: 640m
+    logging: *logging
+    environment:
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      # These override the localhost values in application.properties.
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/job_portal?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false
+      SPRING_DATA_REDIS_HOST: redis
+      # Java may use at most 384 MB for its objects (the container limit above is 640 MB).
+      JAVA_TOOL_OPTIONS: -Xmx384m
+      # Quiet logs: no SQL printing and no cache tracing on a server.
+      SPRING_JPA_SHOW_SQL: "false"
+      LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_CACHE: INFO
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  frontend:
+    image: amandeep90/jobportal-frontend:latest
+    restart: unless-stopped
+    mem_limit: 64m
+    logging: *logging
+    ports:
+      - "80:80"
+    depends_on:
+      - app
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    mem_limit: 600m
+    logging: *logging
+    # Smaller MySQL: no performance monitoring tables, fewer connections.
+    command: ["--performance-schema=OFF", "--innodb-buffer-pool-size=128M", "--max-connections=50"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    mem_limit: 64m
+    logging: *logging
+
+volumes:
+  mysql-data:
